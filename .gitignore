@@ -2,5 +2,6 @@
 /node_modules
 /dist
 /pi-images.wasm
+/pi-images.simd.wasm
 /fixtures/large
 *.tgz

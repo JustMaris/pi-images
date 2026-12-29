@@ -2,7 +2,7 @@
 
 Decode an image, fit it into a size, turn it upright by its EXIF orientation, and encode it as PNG or JPEG, in
 WebAssembly. One `.wasm` file with no imports runs in Node, Bun, Cloudflare Workers and browsers. No native addon,
-no install step, no threads, no SIMD.
+no install step, no threads. The default file uses no SIMD; a second one does, for runtimes that have it.
 
 It is built for preparing images for a model, where the result is at most a few megapixels and the source may be a
 12-megapixel phone photo. It never holds the source image whole when it can avoid it:
@@ -38,6 +38,9 @@ The API:
 - **`compileImages(bytes)`** compiles `pi-images.wasm`. Cloudflare Workers cannot compile at runtime. There, import
   the file instead: Wrangler's default rule turns `import wasm from "@earendil-works/pi-images/pi-images.wasm"` into a
   compiled `WebAssembly.Module`. Browsers can use `WebAssembly.compileStreaming(fetch(url))`.
+- **`pi-images.simd.wasm`** is the same library built with WebAssembly's 128-bit SIMD, for photo-heavy work. Import it
+  in place of `pi-images.wasm`; the API is the same. A runtime without SIMD refuses to compile it, so the choice is the
+  caller's. Its JPEG decoder rounds differently: pixels can be one level (of 255) off the default file's.
 - **`openImageJob(module)`** creates a fresh instance with its own memory. It is asynchronous because browsers refuse
   to instantiate modules over 4 KB synchronously on their main thread.
 - **`job.check(bytes)`** decodes everything and keeps nothing. It returns the size as stored, or `undefined` when the
@@ -90,7 +93,7 @@ compiler is needed for the fixture generator (`libwebp`, for lossy WebP fixtures
 ```bash
 npm ci --ignore-scripts
 npm run fixtures                    # fixtures/ (committed, deterministic) and fixtures/large/
-npm run build                       # pi-images.wasm and dist/
+npm run build                       # pi-images.wasm, pi-images.simd.wasm and dist/
 npm run check                       # biome, TypeScript, rustfmt, clippy
 cargo test --locked --workspace     # the Rust unit tests
 npm test                            # Node: every fixture, orientations, refusals, traps, peaks, parity with Photon

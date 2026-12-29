@@ -41,6 +41,7 @@ jobs:
           path: |
             dist
             pi-images.wasm
+            pi-images.simd.wasm
             fixtures/large
           if-no-files-found: error
 

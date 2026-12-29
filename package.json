@@ -11,11 +11,13 @@
 			"default": "./dist/index.js"
 		},
 		"./pi-images.wasm": "./pi-images.wasm",
+		"./pi-images.simd.wasm": "./pi-images.simd.wasm",
 		"./package.json": "./package.json"
 	},
 	"files": [
 		"dist",
 		"pi-images.wasm",
+		"pi-images.simd.wasm",
 		"README.md",
 		"LICENSE",
 		"THIRD-PARTY.md"

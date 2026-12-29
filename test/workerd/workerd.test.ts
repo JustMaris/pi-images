@@ -5,31 +5,42 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { compileImages, openImageJob } from "@earendil-works/pi-images";
 import { Miniflare } from "miniflare";
 import { cases, fitDigest } from "../outputs.js";
 import { bytesOf, fixtures, job, WASM_PATH } from "../support.ts";
 
-let worker: Miniflare;
+const SIMD_PATH = fileURLToPath(import.meta.resolve("@earendil-works/pi-images/pi-images.simd.wasm"));
 
-before(async () => {
+let worker: Miniflare;
+let simdWorker: Miniflare;
+
+/** A worker running `test/workerd/worker.js` with the module at `wasmPath`. */
+async function start(wasmPath: string): Promise<Miniflare> {
 	const file = (path: string) => readFileSync(new URL(path, import.meta.url));
-	worker = new Miniflare({
+	const started = new Miniflare({
 		compatibilityDate: "2026-07-01",
 		modules: [
 			{ type: "ESModule", path: "worker.js", contents: file("worker.js") },
 			{ type: "ESModule", path: "index.js", contents: file("../../dist/index.js") },
 			{ type: "ESModule", path: "outputs.js", contents: file("../outputs.js") },
-			{ type: "CompiledWasm", path: "pi-images.wasm", contents: readFileSync(WASM_PATH) },
+			{ type: "CompiledWasm", path: "pi-images.wasm", contents: readFileSync(wasmPath) },
 		],
 	});
-	await worker.ready;
+	await started.ready;
+	return started;
+}
+
+before(async () => {
+	[worker, simdWorker] = await Promise.all([start(WASM_PATH), start(SIMD_PATH)]);
 });
 
-after(() => worker.dispose());
+after(() => Promise.all([worker.dispose(), simdWorker.dispose()]));
 
-/** The worker's answer for `bytes`. */
-async function inWorkerd(bytes: Uint8Array, max: number, orientation: number) {
-	const response = await worker.dispatchFetch(`http://worker/?max=${max}&orientation=${orientation}`, {
+/** The answer of `target` for `bytes`. */
+async function inWorkerd(bytes: Uint8Array, max: number, orientation: number, target = worker) {
+	const response = await target.dispatchFetch(`http://worker/?max=${max}&orientation=${orientation}`, {
 		method: "POST",
 		body: bytes,
 	});
@@ -50,6 +61,14 @@ describe("workerd", () => {
 		const bytes = bytesOf("large/photo-4000x3000.jpg");
 		const { digest, memoryBytes } = await inWorkerd(bytes, 2000, 1);
 		assert.deepEqual(digest, await fitDigest(await job(), bytes, 2000, 1));
+		assert.ok(memoryBytes < 32 * 1024 * 1024, `${memoryBytes}`);
+	});
+
+	it("runs the SIMD module", async () => {
+		const bytes = bytesOf("large/photo-4000x3000.jpg");
+		const { digest, memoryBytes } = await inWorkerd(bytes, 2000, 1, simdWorker);
+		const simd = await openImageJob(await compileImages(readFileSync(SIMD_PATH)));
+		assert.deepEqual(digest, await fitDigest(simd, bytes, 2000, 1));
 		assert.ok(memoryBytes < 32 * 1024 * 1024, `${memoryBytes}`);
 	});
 });
