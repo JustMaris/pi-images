@@ -1,6 +1,6 @@
 // The library in a headless Chromium's main thread (`CHROMIUM_BIN`; on the build machine `chromium-docker`), driven
-// over the DevTools protocol: `page.html` fetches and compiles the wasm and fits every case of `outputs.js`, which
-// must equal Node's. Run: npm run build && CHROMIUM_BIN=... npm run test:browser
+// over the DevTools protocol: `page.html` fetches and compiles each wasm file and fits every case of `outputs.js`,
+// which must equal Node's with the same file. Run: npm run build && CHROMIUM_BIN=... npm run test:browser
 
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
@@ -12,15 +12,16 @@ import { extname, join, normalize } from "node:path";
 import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { compileImages, openImageJob } from "@earendil-works/pi-images";
 import { cases, fitDigest } from "../outputs.js";
-import { bytesOf, fixtures, job } from "../support.ts";
+import { bytesOf, fixtures } from "../support.ts";
 
 const CHROMIUM = process.env.CHROMIUM_BIN;
 if (CHROMIUM === undefined) throw new Error("The browser test needs CHROMIUM_BIN, a Chromium or Chrome binary");
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 /** What the page may load. */
-const SERVED = ["dist/", "test/", "fixtures/", "pi-images.wasm"];
+const SERVED = ["dist/", "test/", "fixtures/", "pi-images.wasm", "pi-images.simd.wasm"];
 const TYPES: Record<string, string> = {
 	".html": "text/html",
 	".js": "text/javascript",
@@ -171,9 +172,13 @@ it("gives Node's outputs for every case, in Chromium's main thread", async () =>
 			sessionId,
 		)) as { result: { value: unknown }; exceptionDetails?: { text: string } };
 		assert.equal(evaluated.exceptionDetails, undefined);
-		const expected = [];
-		for (const { file, max, orientation } of cases(fixtures)) {
-			expected.push(await fitDigest(await job(), bytesOf(file), max, orientation));
+		const expected: Record<string, unknown[]> = {};
+		for (const wasm of ["pi-images.wasm", "pi-images.simd.wasm"]) {
+			const module = await compileImages(readFileSync(join(ROOT, wasm)));
+			expected[wasm] = [];
+			for (const { file, max, orientation } of cases(fixtures)) {
+				expected[wasm].push(await fitDigest(await openImageJob(module), bytesOf(file), max, orientation));
+			}
 		}
 		assert.deepEqual(evaluated.result.value, expected);
 	} finally {
